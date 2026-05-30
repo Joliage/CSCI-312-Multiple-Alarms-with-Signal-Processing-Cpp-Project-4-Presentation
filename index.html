@@ -1,0 +1,1627 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CSCI 312 Project 4 — Multiple Alarms with Signal Processing</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter+Tight:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --parakeet:        #03C04A;
+      --parakeet-bright: #2EE06A;
+      --parakeet-deep:   #02702B;
+      --parakeet-glow:   rgba(3, 192, 74, 0.20);
+      --parakeet-faint:  rgba(3, 192, 74, 0.08);
+      --bg:              #04090a;
+      --panel:           rgba(255, 255, 255, 0.035);
+      --panel-strong:    rgba(3, 192, 74, 0.10);
+      --line:            rgba(46, 224, 106, 0.30);
+      --line-soft:       rgba(255, 255, 255, 0.10);
+      --text:            #e8f7ec;
+      --muted:           #9bb3a2;
+      --soft:            #5e7064;
+      --gold:            #e8c170;
+      --green-ok:        #6FE89A;
+      --red:             #ff6f5e;
+      --shadow:          0 24px 60px rgba(0, 0, 0, 0.45);
+      --radius:          6px;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; overflow: hidden; }
+    body {
+      font-family: "Inter Tight", system-ui, -apple-system, sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 16% 8%, var(--parakeet-glow), transparent 42%),
+        radial-gradient(circle at 84% 92%, rgba(3, 192, 74, 0.10), transparent 38%),
+        linear-gradient(140deg, #04090a 0%, #06140d 55%, #040806 100%);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button { font: inherit; color: inherit; cursor: pointer; }
+    input, textarea, select  { font: inherit; color: inherit; }
+
+    .deck { height: 100vh; display: grid; grid-template-rows: 1fr auto; }
+    .slides { position: relative; min-height: 0; }
+    .slide {
+      position: absolute; inset: 0;
+      padding: clamp(28px, 4vw, 60px);
+      display: grid;
+      grid-template-rows: auto 1fr;
+      gap: 22px;
+      opacity: 0; pointer-events: none;
+      transform: translateX(28px) scale(.985);
+      transition: opacity .3s ease, transform .3s ease;
+      overflow: auto;
+    }
+    .slide.active { opacity: 1; pointer-events: auto; transform: translateX(0) scale(1); }
+
+    .slide-head {
+      display: flex; align-items: flex-start; justify-content: space-between;
+      gap: 24px;
+      border-bottom: 1px solid var(--line);
+      padding-bottom: 14px;
+    }
+    .kicker {
+      margin: 0 0 8px;
+      color: var(--parakeet-bright);
+      font-size: 12px; font-weight: 700;
+      letter-spacing: .14em; text-transform: uppercase;
+    }
+    h1, h2, h3, h4 { margin: 0; letter-spacing: -0.01em; }
+    h1 {
+      font-family: "Instrument Serif", Georgia, serif;
+      font-weight: 400;
+      font-size: clamp(44px, 7vw, 92px);
+      line-height: .98; letter-spacing: -0.02em;
+      max-width: 1100px;
+    }
+    h1 em { font-style: italic; color: var(--parakeet-bright); }
+    h2 {
+      font-family: "Instrument Serif", Georgia, serif;
+      font-weight: 400;
+      font-size: clamp(30px, 4vw, 54px);
+      line-height: 1.02; letter-spacing: -0.015em;
+    }
+    h2 em { font-style: italic; color: var(--parakeet-bright); }
+    h3 { font-size: clamp(17px, 1.5vw, 22px); font-weight: 700; }
+    h4 { font-size: 13px; font-weight: 700; color: var(--parakeet-bright); letter-spacing: .12em; text-transform: uppercase; margin-bottom: 8px; }
+    p  { margin: 0; color: var(--muted); font-size: clamp(15px, 1.25vw, 18px); line-height: 1.5; }
+    p + p { margin-top: 10px; }
+    .slide-no { color: var(--soft); font-weight: 700; font-size: 14px; white-space: nowrap; font-family: "JetBrains Mono", monospace; }
+
+    .content { min-height: 0; display: grid; gap: 18px; align-content: start; }
+    .content.center { align-content: center; }
+    .two   { grid-template-columns: 1fr 1fr; }
+    .three { grid-template-columns: repeat(3, 1fr); }
+    .four  { grid-template-columns: repeat(4, 1fr); }
+    .split-wide { grid-template-columns: 1.2fr .8fr; }
+    .split-narrow { grid-template-columns: .85fr 1.15fr; }
+    .grid { display: grid; gap: 16px; }
+
+    .panel {
+      border: 1px solid var(--line-soft);
+      background: var(--panel);
+      box-shadow: var(--shadow);
+      border-radius: var(--radius);
+      padding: clamp(18px, 2vw, 26px);
+      min-width: 0;
+    }
+    .panel.accent { border-color: var(--line); background: var(--panel-strong); }
+    .panel ul { margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: clamp(14px, 1.15vw, 17px); line-height: 1.55; }
+    .panel li { margin-bottom: 4px; }
+    .panel li strong { color: var(--text); }
+
+    .hero-meta {
+      display: flex; flex-wrap: wrap; gap: 26px;
+      margin-top: 24px; padding-top: 24px;
+      border-top: 1px solid var(--line);
+    }
+    .hero-meta div { display: flex; flex-direction: column; gap: 2px; }
+    .hero-meta span:first-child { color: var(--soft); font-size: 11px; text-transform: uppercase; letter-spacing: .14em; font-weight: 700; }
+    .hero-meta span:last-child { color: var(--text); font-size: 16px; font-weight: 500; }
+
+    .big-stats { display: flex; gap: 40px; flex-wrap: wrap; margin-top: 18px; }
+    .big-stats div { display: flex; flex-direction: column; }
+    .big-stats .n {
+      font-family: "Instrument Serif", Georgia, serif;
+      font-size: clamp(40px, 5vw, 64px);
+      line-height: 1; color: var(--parakeet-bright);
+    }
+    .big-stats .label { color: var(--muted); font-size: 13px; margin-top: 4px; max-width: 220px; line-height: 1.35; }
+
+    pre, code {
+      font-family: "JetBrains Mono", monospace;
+      font-size: clamp(11px, 0.85vw, 13px);
+      line-height: 1.55;
+    }
+    pre {
+      background: rgba(0, 0, 0, 0.42);
+      border: 1px solid var(--line-soft);
+      border-left: 2px solid var(--parakeet);
+      border-radius: 4px;
+      padding: 14px 16px;
+      overflow: auto;
+      color: #dcecdf;
+      max-height: 100%;
+      margin: 0;
+    }
+    .panel pre { margin-top: 10px; }
+    code.inline {
+      background: rgba(3, 192, 74, 0.15);
+      color: var(--parakeet-bright);
+      padding: 1px 6px;
+      border-radius: 3px;
+      font-size: 0.9em;
+    }
+    .tok-kw      { color: #8ee8a8; }
+    .tok-type    { color: #5fd6a0; }
+    .tok-fn      { color: #e8c170; }
+    .tok-str     { color: #b8e89a; }
+    .tok-num     { color: #f0d0a8; }
+    .tok-com     { color: #5e7064; font-style: italic; }
+    .tok-preproc { color: #c896d2; }
+
+    /* Terminal */
+    .terminal {
+      background: #030806;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 16px 18px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 12px;
+      line-height: 1.6;
+      overflow: auto;
+      color: #dcecdf;
+    }
+    .terminal .prompt { color: var(--parakeet-bright); }
+    .terminal .cmd    { color: var(--gold); }
+    .terminal .out    { color: var(--muted); }
+    .terminal .ok     { color: var(--green-ok); }
+    .terminal .err    { color: var(--red); }
+    .terminal .hl     { color: var(--parakeet-bright); }
+
+    /* Bug callouts */
+    .bug-bad, .bug-good { font-family: "JetBrains Mono", monospace; padding: 10px 14px; border-radius: 4px; font-size: 12px; line-height: 1.55; }
+    .bug-bad  { background: rgba(255, 111, 94, 0.10); border-left: 2px solid var(--red); color: #ffbcb2; }
+    .bug-good { background: rgba(111, 232, 154, 0.08); border-left: 2px solid var(--green-ok); color: #c2eccf; }
+    .bug-label { font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; margin-bottom: 6px; }
+    .bug-bad .bug-label  { color: var(--red); }
+    .bug-good .bug-label { color: var(--green-ok); }
+
+    /* Feedback cards */
+    .feedback-card { border-left: 2px solid var(--parakeet); padding: 10px 16px; background: rgba(3, 192, 74, 0.06); border-radius: 0 4px 4px 0; margin-bottom: 10px; }
+    .feedback-card .src { color: var(--parakeet-bright); font-size: 11px; text-transform: uppercase; letter-spacing: .14em; font-weight: 700; margin-bottom: 4px; }
+    .feedback-card .txt { color: var(--text); font-size: 14px; }
+
+    /* Signal reference cards */
+    .sig-card { background: rgba(255,255,255,0.03); border: 1px solid var(--line-soft); border-radius: 5px; padding: 12px 14px; font-family: "JetBrains Mono", monospace; }
+    .sig-card .name { color: var(--parakeet-bright); font-weight: 700; font-size: 14px; }
+    .sig-card .num  { color: var(--soft); font-size: 11px; }
+    .sig-card .desc { color: var(--text); font-size: 12px; font-family: "Inter Tight", sans-serif; line-height: 1.4; margin-top: 6px; }
+
+    /* Live alarm simulator */
+    .sim-grid { display: grid; grid-template-columns: 1fr 1.1fr; gap: 14px; margin-top: 8px; min-height: 0; }
+    .sim-col { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+    .clock-panel { background: rgba(0,0,0,0.35); border: 1px solid var(--line); border-radius: 6px; padding: 18px; text-align: center; }
+    .clock-label { color: var(--soft); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; font-weight: 700; }
+    .clock-value { font-family: "JetBrains Mono", monospace; font-size: clamp(26px, 3.5vw, 40px); color: var(--parakeet-bright); font-weight: 700; margin-top: 4px; letter-spacing: .02em; }
+    .clock-state { font-family: "JetBrains Mono", monospace; font-size: 11px; color: var(--muted); margin-top: 6px; }
+
+    .sim-controls { display: flex; gap: 8px; flex-wrap: wrap; }
+    .sim-btn {
+      background: var(--parakeet);
+      color: #04090a;
+      border: none;
+      padding: 9px 16px;
+      border-radius: 4px;
+      font-weight: 700;
+      font-size: 12px;
+      font-family: "JetBrains Mono", monospace;
+      letter-spacing: .02em;
+    }
+    .sim-btn:hover { background: var(--parakeet-bright); }
+    .sim-btn.ghost { background: transparent; color: var(--parakeet-bright); border: 1px solid var(--parakeet); }
+    .sim-btn.ghost:hover { background: var(--parakeet-faint); }
+    .sim-btn.usr1 { background: var(--gold); color: #04090a; }
+    .sim-btn.usr1:hover { background: #f0d68a; }
+    .sim-btn:disabled { opacity: .4; cursor: not-allowed; }
+
+    .queue-panel { background: rgba(0,0,0,0.30); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; }
+    .queue-title { color: var(--parakeet-bright); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; font-weight: 700; margin-bottom: 8px; font-family: "JetBrains Mono", monospace; }
+    .queue-list { display: flex; flex-direction: column; gap: 5px; max-height: 180px; overflow-y: auto; }
+    .timer-chip {
+      display: flex; justify-content: space-between; align-items: center;
+      background: rgba(3, 192, 74, 0.08);
+      border: 1px solid var(--line-soft);
+      border-radius: 4px;
+      padding: 6px 10px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 12px;
+      transition: all .2s;
+    }
+    .timer-chip.next { border-color: var(--parakeet); background: rgba(3, 192, 74, 0.18); }
+    .timer-chip .tid { color: var(--parakeet-bright); font-weight: 700; }
+    .timer-chip .ttime { color: var(--muted); }
+    .timer-chip .tcount { color: var(--soft); font-size: 10px; }
+    .timer-chip.firing { border-color: var(--gold); background: rgba(232, 193, 112, 0.22); }
+
+    .log-panel { background: rgba(0,0,0,0.42); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; display: flex; flex-direction: column; min-height: 0; flex: 1; }
+    .log-header { background: rgba(3, 192, 74, 0.14); padding: 6px 12px; font-family: "JetBrains Mono", monospace; font-size: 11px; color: var(--parakeet-bright); letter-spacing: .12em; text-transform: uppercase; font-weight: 700; border-bottom: 1px solid var(--line-soft); }
+    .log-body { padding: 10px 12px; flex: 1; overflow-y: auto; font-family: "JetBrains Mono", monospace; font-size: 11px; line-height: 1.6; color: var(--muted); max-height: 340px; }
+    .log-body .alarm { color: var(--parakeet-bright); }
+    .log-body .usr1  { color: var(--gold); }
+    .log-body .wait  { color: var(--muted); }
+    .log-body .init  { color: var(--text); }
+
+    /* Navigation */
+    nav.controls {
+      display: grid; grid-template-columns: auto 1fr auto;
+      align-items: center; gap: 18px;
+      padding: 14px clamp(20px, 3vw, 36px);
+      border-top: 1px solid var(--line);
+      background: rgba(0, 0, 0, 0.32);
+      backdrop-filter: blur(6px);
+    }
+    .nav-btn {
+      background: rgba(3, 192, 74, 0.16);
+      border: 1px solid var(--line);
+      color: var(--text);
+      width: 38px; height: 38px;
+      border-radius: 4px;
+      font-size: 18px;
+      display: flex; align-items: center; justify-content: center;
+      transition: all .15s;
+    }
+    .nav-btn:hover { background: var(--parakeet); color: #04090a; border-color: var(--parakeet); }
+    .progress { height: 3px; background: rgba(255, 255, 255, 0.06); border-radius: 2px; overflow: hidden; margin-bottom: 8px; }
+    .progress span { display: block; height: 100%; background: linear-gradient(90deg, var(--parakeet-deep), var(--parakeet-bright)); transition: width .3s ease; }
+    .dots { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
+    .dot-nav { width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, 0.15); border: none; padding: 0; transition: all .2s; cursor: pointer; }
+    .dot-nav.active { background: var(--parakeet); transform: scale(1.4); }
+    .counter { color: var(--muted); font-family: "JetBrains Mono", monospace; font-size: 13px; font-weight: 500; }
+
+    .note { color: var(--soft); font-size: 13px; font-style: italic; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <div class="deck">
+    <main class="slides" id="slides">
+
+      <!-- ===== SLIDE 1 : TITLE ===== -->
+      <section class="slide active">
+        <div class="slide-head">
+          <div>
+            <p class="kicker">CSCI 312 · Database Theory and Design · Spring 2021</p>
+          </div>
+          <span class="slide-no">01 / 20</span>
+        </div>
+        <div class="content center">
+          <h1>Multiple Alarms<br>with <em>signal processing</em></h1>
+          <p style="max-width: 820px; margin-top: 12px;">
+            Project 4 — a program that schedules <code class="inline">n</code> alarms at random future times and fires
+            them in order, while a <code class="inline">SIGUSR1</code> signal can inject brand-new alarms at runtime.
+            This deck covers the signal machinery, the bugs the feedback flagged, and a live alarm simulator.
+          </p>
+          <div class="hero-meta">
+            <div><span>Student</span><span>Naomie Bambara · un2676la</span></div>
+            <div><span>Course</span><span>CSCI 312 — Spring 2021</span></div>
+            <div><span>Topic</span><span>UNIX signals: SIGALRM · SIGUSR1</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== SLIDE 2 : OVERVIEW ===== -->
+      <section class="slide">
+        <div class="slide-head">
+          <div>
+            <p class="kicker">Overview</p>
+            <h2>What this revision <em>fixes</em></h2>
+          </div>
+          <span class="slide-no">02 / 20</span>
+        </div>
+        <div class="content">
+          <p style="max-width: 880px;">
+            The original scored 45/50 — the program structure was sound, but it lost points on the Makefile and on
+            testing that never actually demonstrated <code class="inline">SIGUSR1</code>. Each fix below traces to a
+            specific note from the instructor.
+          </p>
+          <div class="grid two" style="margin-top: 8px;">
+            <div class="panel accent">
+              <h4>Feedback that drove this revision</h4>
+              <div class="feedback-card">
+                <div class="src">Readability · full marks</div>
+                <div class="txt">"Code is readable."</div>
+              </div>
+              <div class="feedback-card">
+                <div class="src">Correctness · −1</div>
+                <div class="txt">"Basic program structure seems to be correct. Makefile has errors in it."</div>
+              </div>
+              <div class="feedback-card">
+                <div class="src">Testing · −4</div>
+                <div class="txt">"Submitted test cases does not depict issuing SIGUSR1 signal to the program, nor handling it."</div>
+              </div>
+            </div>
+            <div class="panel accent">
+              <h4>What each fix does</h4>
+              <ul>
+                <li><b>Makefile</b> — the recipe lines used 8 spaces instead of a TAB; <code class="inline">make</code> died with <i>missing separator</i>. Replaced with a real tab.</li>
+                <li><b>SIGUSR1 demonstration</b> — the original test typed <code class="inline">kill -10 SIGUSR1</code>, which fails because <code class="inline">SIGUSR1</code> isn't a PID. The correct form is <code class="inline">kill -USR1 &lt;pid&gt;</code>.</li>
+                <li><b>Seed the RNG</b> — the original never called <code class="inline">srand()</code>, so every run produced the identical "random" alarm list.</li>
+                <li><b>Offset range</b> — <code class="inline">rand() % MAX_TIME</code> yields <code class="inline">0…59</code>; the spec wants <code class="inline">1 ≤ m &lt; MAX_TIME</code>.</li>
+                <li><b>sigaction over signal</b>, and popping <b>all</b> simultaneous alarms — the assignment hints call for both.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="big-stats" style="margin-top: 18px;">
+            <div><span class="n">20</span><span class="label">slides</span></div>
+            <div><span class="n">2</span><span class="label">feedback items addressed, plus four robustness fixes</span></div>
+            <div><span class="n">1</span><span class="label">live alarm simulator with a working "Send SIGUSR1" button</span></div>
+          </div>
+        </div>
+      </section>
+
+
+      <!-- ===== SLIDE 3 : THE ALARM PROBLEM ===== -->
+      <section class="slide">
+        <div class="slide-head">
+          <div>
+            <p class="kicker">The Problem</p>
+            <h2>Maintain <em>n alarms</em>, fire them in order</h2>
+          </div>
+          <span class="slide-no">03 / 20</span>
+        </div>
+        <div class="content split-wide">
+          <div class="panel">
+            <h3>What the program must do</h3>
+            <ul>
+              <li><b>Generate n alarms.</b> Each at <code class="inline">now + m</code> where <code class="inline">m</code> is random with <code class="inline">1 ≤ m &lt; MAX_TIME</code> and <code class="inline">MAX_TIME = 60</code>.</li>
+              <li><b>Fire them in time order.</b> The earliest alarm goes off first, regardless of the order they were created.</li>
+              <li><b>Accept SIGUSR1 at runtime.</b> Each SIGUSR1 schedules a brand-new alarm at <code class="inline">(time of signal) + m</code>, and must work for multiple sequential signals.</li>
+              <li><b>Narrate everything.</b> Print the initial list, each "waiting for alarm" transition, each SIGALRM occurrence, and each SIGUSR1 with the resulting alarm time.</li>
+              <li><b>Use signals.</b> The whole point of the assignment — drive the behavior through <code class="inline">SIGALRM</code> and <code class="inline">SIGUSR1</code>, not a plain sleep-and-poll.</li>
+            </ul>
+            <p class="note" style="margin-top: 12px;">Individual assignment — due March 19, 2021. Tested with <code class="inline">n = 5</code> and at least two SIGUSR1 occurrences.</p>
+          </div>
+          <div class="panel accent">
+            <h3>The sample output shape</h3>
+<pre style="margin-top: 10px; font-size: 11px;">time = T0: initial list = (1, t1) (2, t2) (3, t3)
+time = T0: Waiting for alarm 1, alarm time = t1
+time = T1: SIGUSR1 caught
+time = T1: alarm 4 added, alarm time = t4
+time = T2: SIGUSR1 caught
+time = T2: alarm 5 added, alarm time = t5
+time = t1: Alarm occurred
+time = t1: Waiting for alarm 2, alarm time = t2
+time = t2: Alarm occurred
+time = t2: Waiting for alarm 5, alarm time = t5
+   ...</pre>
+            <h4 style="margin-top: 16px;">Two timelines interleaved</h4>
+            <p>
+              The alarms fire on their own schedule (driven by the kernel's timer), while SIGUSR1 signals
+              arrive whenever an operator sends them. The program has to weave both event streams into a single
+              ordered log — which is exactly what the priority queue plus signal flags accomplish.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== SLIDE 4 : SIGNALS 101 ===== -->
+      <section class="slide">
+        <div class="slide-head">
+          <div>
+            <p class="kicker">Background</p>
+            <h2>Signals 101 — <em>SIGALRM &amp; SIGUSR1</em></h2>
+          </div>
+          <span class="slide-no">04 / 20</span>
+        </div>
+        <div class="content">
+          <p style="max-width: 880px;">
+            A signal is an asynchronous notification the kernel delivers to a process. When one arrives, the process
+            jumps to a registered handler function, runs it, then resumes where it left off. This program uses three.
+          </p>
+          <div class="grid three">
+            <div class="sig-card">
+              <div class="name">SIGALRM</div>
+              <div class="num">signal 14 · "alarm clock"</div>
+              <div class="desc">Delivered when a timer set by <code class="inline">alarm()</code> expires. This is how the program learns an alarm's time has arrived.</div>
+            </div>
+            <div class="sig-card">
+              <div class="name">SIGUSR1</div>
+              <div class="num">signal 10 · "user-defined 1"</div>
+              <div class="desc">Has no built-in meaning — the program defines it. Here, it means "schedule a new alarm." Sent by an operator with <code class="inline">kill</code>.</div>
+            </div>
+            <div class="sig-card">
+              <div class="name">handlers</div>
+              <div class="num">sigaction()</div>
+              <div class="desc">Register a function to run when a given signal arrives. The handler must be tiny and async-signal-safe.</div>
+            </div>
+          </div>
+          <div class="grid two" style="margin-top: 16px;">
+            <div class="panel">
+              <h4>The delivery cycle</h4>
+              <ol style="margin: 6px 0 0; padding-left: 18px; color: var(--muted); font-size: 14px; line-height: 1.6;">
+                <li>The process registers a handler for signal X.</li>
+                <li>Something triggers signal X (a timer expires, or another process calls <code class="inline">kill</code>).</li>
+                <li>The kernel pauses the process at whatever line it was on.</li>
+                <li>The handler function runs to completion.</li>
+                <li>The process resumes from where it was paused.</li>
+              </ol>
+            </div>
+            <div class="panel accent">
+              <h4>Why handlers must be minimal</h4>
+              <p>
+                A handler can fire <i>between any two machine instructions</i> — even in the middle of a
+                <code class="inline">printf</code> or a heap allocation. If the handler then calls
+                <code class="inline">printf</code> or <code class="inline">malloc</code> too, it can corrupt
+                internal state that the interrupted code was halfway through modifying. The safe pattern: the handler
+                sets a flag and returns immediately; the main loop does the real work when it's safe.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== SLIDE 5 : MIN-HEAP ===== -->
+      <section class="slide">
+        <div class="slide-head">
+          <div>
+            <p class="kicker">Data Structure</p>
+            <h2>A priority queue as a <em>min-heap</em></h2>
+          </div>
+          <span class="slide-no">05 / 20</span>
+        </div>
+        <div class="content split-narrow">
+          <div class="panel">
+            <h3>Why a priority queue?</h3>
+            <p>
+              The program always needs the <i>earliest</i> unfired alarm — that's the next one to wait on. A
+              <code class="inline">std::priority_queue</code> keeps the extreme element at the top in O(log n) per
+              insert and O(log n) per removal, which is ideal when SIGUSR1 can add new alarms at any moment.
+            </p>
+            <h4 style="margin-top: 16px;">The Timer struct</h4>
+<pre style="margin-top: 6px;"><span class="tok-kw">struct</span> Timer {
+    <span class="tok-type">int</span>    id;          <span class="tok-com">// 1, 2, 3, … in creation order</span>
+    <span class="tok-type">time_t</span> alarm_time;  <span class="tok-com">// absolute fire time (Unix seconds)</span>
+};</pre>
+            <h4 style="margin-top: 16px;">Making it a MIN-heap</h4>
+            <p>
+              <code class="inline">std::priority_queue</code> is a max-heap by default — the <i>largest</i> element
+              sits on top. The program needs the opposite, so the comparator is flipped.
+            </p>
+          </div>
+          <div class="panel accent">
+            <h3>The comparator — original vs. corrected</h3>
+            <div class="bug-bad" style="margin-top: 10px;">
+              <div class="bug-label">Original — works, but UB on ties</div>
+<pre style="background: transparent; border: none; padding: 0; margin: 0;"><span class="tok-kw">bool</span> <span class="tok-kw">operator</span>&lt;(<span class="tok-kw">const</span> Timer&amp; a, <span class="tok-kw">const</span> Timer&amp; b) {
+    <span class="tok-kw">return</span> !(a.alarm_time &lt; b.alarm_time);
+}</pre>
+            </div>
+            <p style="margin-top: 10px;">
+              When two alarm times are <i>equal</i>, <code class="inline">!(a &lt; b)</code> returns <code class="inline">true</code>
+              for both <code class="inline">(a,b)</code> and <code class="inline">(b,a)</code>. That breaks the strict-weak-ordering
+              contract <code class="inline">std::priority_queue</code> relies on — technically undefined behavior.
+            </p>
+            <div class="bug-good" style="margin-top: 10px;">
+              <div class="bug-label">Corrected — a clean functor</div>
+<pre style="background: transparent; border: none; padding: 0; margin: 0;"><span class="tok-kw">struct</span> TimerCompare {
+    <span class="tok-kw">bool</span> <span class="tok-kw">operator</span>()(<span class="tok-kw">const</span> Timer&amp; a, <span class="tok-kw">const</span> Timer&amp; b) <span class="tok-kw">const</span> {
+        <span class="tok-kw">return</span> a.alarm_time &gt; b.alarm_time;
+    }
+};
+<span class="tok-com">// priority_queue&lt;Timer, vector&lt;Timer&gt;, TimerCompare&gt;</span></pre>
+            </div>
+            <p style="margin-top: 12px;">
+              Using a strict <code class="inline">&gt;</code> keeps equal times well-ordered, and a named functor type
+              is the idiomatic way to give <code class="inline">priority_queue</code> a custom order.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== SLIDE 6 : SIGNAL SAFETY ===== -->
+      <section class="slide">
+        <div class="slide-head">
+          <div>
+            <p class="kicker">The Pattern</p>
+            <h2>Handlers set a flag — <em>nothing more</em></h2>
+          </div>
+          <span class="slide-no">06 / 20</span>
+        </div>
+        <div class="content split-wide">
+          <div class="panel">
+            <h3>The flags</h3>
+<pre style="margin-top: 10px;"><span class="tok-kw">volatile</span> <span class="tok-type">sig_atomic_t</span> sigalrm_flag = <span class="tok-num">0</span>;
+<span class="tok-kw">volatile</span> <span class="tok-type">sig_atomic_t</span> sigusr1_flag = <span class="tok-num">0</span>;</pre>
+            <p style="margin-top: 12px;">Two keywords carry real weight here:</p>
+            <ul>
+              <li><b><code class="inline">volatile</code></b> — tells the compiler the value can change outside the normal flow of control (inside a handler). Without it, the optimizer might cache the flag in a register and never notice the handler set it, so the main loop would spin forever.</li>
+              <li><b><code class="inline">sig_atomic_t</code></b> — the only type the C/C++ standard guarantees can be read or written in a single, uninterruptible step. A regular <code class="inline">int</code> could be torn (half-written) if a signal lands mid-assignment.</li>
+            </ul>
+            <h4 style="margin-top: 16px;">The handlers themselves</h4>
+<pre style="margin-top: 6px;"><span class="tok-type">void</span> <span class="tok-fn">sigalrm_handler</span>(<span class="tok-type">int</span>) { sigalrm_flag = <span class="tok-num">1</span>; }
+<span class="tok-type">void</span> <span class="tok-fn">sigusr1_handler</span>(<span class="tok-type">int</span>) { sigusr1_flag = <span class="tok-num">1</span>; }</pre>
+            <p style="margin-top: 10px;">One line each. No I/O, no allocation, no queue manipulation — all of that happens later, in the main loop, where it's safe.</p>
+          </div>
+          <div class="panel accent">
+            <h3>What the original did inside its handlers</h3>
+            <div class="bug-bad" style="margin-top: 10px;">
+              <div class="bug-label">Original — re-registers signal() in the handler</div>
+<pre style="background: transparent; border: none; padding: 0; margin: 0;"><span class="tok-type">void</span> <span class="tok-fn">sigalrm_handler</span>(<span class="tok-type">int</span> signum) {
+    sigalrm_flag = <span class="tok-kw">true</span>;
+    <span class="tok-fn">signal</span>(signum, sigalrm_handler);  <span class="tok-com">// re-arm</span>
+}</pre>
+            </div>
+            <p style="margin-top: 12px;">
+              The original used <code class="inline">signal()</code>, which on some older systems resets the handler to
+              its default after each delivery — so it re-registered inside the handler. That works, but
+              <code class="inline">signal()</code>'s semantics vary across platforms, and calling it from within a handler
+              is fragile.
+            </p>
+            <h4 style="margin-top: 14px;">The corrected approach — sigaction</h4>
+            <p>
+              <code class="inline">sigaction()</code> installs a handler that stays installed (no per-delivery reset),
+              so there's no need to re-arm inside the handler. The assignment's hints explicitly point to
+              <code class="inline">sigaction</code> for exactly this reason. Slide 13 covers the switch in detail.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== SLIDE 7 : EVENT LOOP ===== -->
+      <section class="slide">
+        <div class="slide-head">
+          <div>
+            <p class="kicker">Architecture</p>
+            <h2>The event loop — <em>schedule, wait, service</em></h2>
+          </div>
+          <span class="slide-no">07 / 20</span>
+        </div>
+        <div class="content split-wide">
+          <div class="panel">
+            <h3>The corrected loop, in three beats</h3>
+<pre style="margin-top: 10px;"><span class="tok-kw">while</span> (!timers.empty()) {
+    now = <span class="tok-fn">time</span>(<span class="tok-kw">NULL</span>);
+    time_t next = timers.top().alarm_time;
+
+    <span class="tok-com">// 1) SCHEDULE the next SIGALRM</span>
+    <span class="tok-kw">if</span> (next &gt; now) <span class="tok-fn">alarm</span>(next - now);
+    <span class="tok-kw">else</span>           <span class="tok-fn">raise</span>(SIGALRM);
+
+    <span class="tok-com">// 2) WAIT for any signal</span>
+    <span class="tok-fn">pause</span>();
+    now = <span class="tok-fn">time</span>(<span class="tok-kw">NULL</span>);
+
+    <span class="tok-com">// 3) SERVICE whichever flag(s) fired</span>
+    <span class="tok-kw">if</span> (sigusr1_flag) { <span class="tok-com">/* add new alarm */</span> }
+    <span class="tok-kw">if</span> (sigalrm_flag) { <span class="tok-com">/* pop all due alarms */</span> }
+}</pre>
+            <h4 style="margin-top: 16px;">Why alarm() + pause() beats sleep(1)</h4>
+            <p>
+              The original woke every second to poll. <code class="inline">alarm()</code> asks the kernel to deliver
+              SIGALRM exactly when the next alarm is due, and <code class="inline">pause()</code> sleeps with zero CPU
+              until <i>any</i> signal arrives — including a SIGUSR1 that lands early. No busy-waiting, and the program
+              reacts the instant a signal comes in.
+            </p>
+          </div>
+          <div class="panel accent">
+            <h3>How SIGUSR1 interrupts the wait</h3>
+            <p>This is the elegant part. Suppose the next alarm is 40 seconds out:</p>
+            <ol style="margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: 14px; line-height: 1.6;">
+              <li><code class="inline">alarm(40)</code> arms the kernel timer.</li>
+              <li><code class="inline">pause()</code> blocks the process.</li>
+              <li>An operator sends SIGUSR1 after 10 seconds.</li>
+              <li><code class="inline">pause()</code> returns immediately (any signal wakes it).</li>
+              <li>The loop services <code class="inline">sigusr1_flag</code>, adds the new alarm.</li>
+              <li>Back at the top, it recomputes <code class="inline">next - now</code> and calls <code class="inline">alarm()</code> again — automatically accounting for the 10 seconds already elapsed.</li>
+            </ol>
+            <p style="margin-top: 12px;">
+              Because the time-until-next is recomputed every iteration, an early SIGUSR1 never throws off the
+              schedule, and a SIGUSR1 that adds an <i>earlier</i> alarm simply shortens the next
+              <code class="inline">alarm()</code> call.
+            </p>
+            <p class="note" style="margin-top: 10px;">Each <code class="inline">alarm()</code> call cancels the previous timer and sets a fresh one, so re-arming is always safe.</p>
+          </div>
+        </div>
+      </section>
+
+
+      <!-- ===== SLIDE 8 : BUG 1 — MAKEFILE ===== -->
+      <section class="slide">
+        <div class="slide-head">
+          <div>
+            <p class="kicker">Bug 1 · Correctness −1</p>
+            <h2>The Makefile's <em>missing separator</em></h2>
+          </div>
+          <span class="slide-no">08 / 20</span>
+        </div>
+        <div class="content split-wide">
+          <div class="panel">
+            <h3>What the grader saw</h3>
+            <div class="terminal" style="margin-top: 10px;">
+<span class="prompt">$</span> <span class="cmd">make</span><br>
+<span class="err">makefile:2: *** missing separator</span><br>
+<span class="err">(did you mean TAB instead of 8 spaces?).  Stop.</span>
+            </div>
+            <p style="margin-top: 12px;">
+              GNU make requires every recipe line (the command under a target) to begin with a literal
+              <b style="color: var(--text);">TAB character</b>. The submitted Makefile used eight spaces instead.
+              Make can't tell the difference visually, but it refuses to run — it can't tell whether an
+              8-space line is a recipe or a misindented variable assignment.
+            </p>
+            <div class="bug-bad" style="margin-top: 14px;">
+              <div class="bug-label">Original — recipe indented with spaces</div>
+<pre style="background: transparent; border: none; padding: 0; margin: 0;">system: system.cpp system.h
+········$(CXX) $&lt; -o $@ -Wall -Wextra ...   <span class="tok-com">← 8 spaces</span>
+clean:
+········rm -f system                         <span class="tok-com">← 8 spaces</span></pre>
+            </div>
+            <p class="note" style="margin-top: 10px;">The dots mark where a tab should be. Editors that "expand tabs to spaces" are the usual culprit.</p>
+          </div>
+          <div class="panel accent">
+            <h3>The corrected Makefile</h3>
+            <div class="bug-good" style="margin-top: 10px;">
+              <div class="bug-label">Fixed — real tabs, plus a CXXFLAGS variable</div>
+<pre style="background: transparent; border: none; padding: 0; margin: 0;">CXX = g++
+CXXFLAGS = -Wall -Wextra -Wpedantic -std=gnu++0x
+
+system: system.cpp system.h
+&#9;$(CXX) $(CXXFLAGS) system.cpp -o system
+
+clean:
+&#9;rm -f system</pre>
+            </div>
+            <p style="margin-top: 14px;">The fix is a single character per recipe line — replace the leading spaces with a tab. The two extra touches:</p>
+            <ul>
+              <li><b>A <code class="inline">CXXFLAGS</code> variable</b> instead of inlining the flags, so the build options live in one place.</li>
+              <li><b>Spelled-out source name</b> rather than the <code class="inline">$&lt;</code>/<code class="inline">$@</code> automatic variables — the original used them correctly, but the explicit form is easier to read for a small project.</li>
+            </ul>
+            <h4 style="margin-top: 16px;">Verifying the tab is really there</h4>
+<pre style="margin-top: 6px;"><span class="tok-com">$ cat -A Makefile | grep CXX</span>
+CXX = g++$
+CXXFLAGS = -Wall -Wextra -Wpedantic -std=gnu++0x$
+<span class="tok-num">^I</span>$(CXX) $(CXXFLAGS) system.cpp -o system$</pre>
+            <p style="margin-top: 8px;"><code class="inline">^I</code> is how <code class="inline">cat -A</code> renders a tab. Seeing it at the start of the recipe line confirms the fix.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== SLIDE 9 : BUG 2 — SIGUSR1 TESTING ===== -->
+      <section class="slide">
+        <div class="slide-head">
+          <div>
+            <p class="kicker">Bug 2 · Testing −4</p>
+            <h2>The SIGUSR1 test used the <em>wrong kill syntax</em></h2>
+          </div>
+          <span class="slide-no">09 / 20</span>
+        </div>
+        <div class="content split-wide">
+          <div class="panel">
+            <h3>What the original test typed</h3>
+            <div class="terminal" style="margin-top: 10px;">
+<span class="prompt">$</span> <span class="cmd">date +%s &amp;&amp; kill -10 SIGUSR1</span><br>
+<span class="out">1616214746</span><br>
+<span class="err">-bash: kill: SIGUSR1: arguments must be process or job IDs</span>
+            </div>
+            <p style="margin-top: 12px;">
+              The command <code class="inline">kill -10 SIGUSR1</code> reads as: "send signal 10 to the target named
+              <code class="inline">SIGUSR1</code>." But <code class="inline">kill</code>'s target must be a
+              <b style="color: var(--text);">process ID</b> (or job ID), not a signal name. So bash rejects it before
+              anything is sent — and the program never receives a signal.
+            </p>
+            <h4 style="margin-top: 14px;">Why the 4 points were lost</h4>
+            <ul>
+              <li>The deduction was on <b>Testing</b>, not correctness: "Submitted test cases does not depict issuing SIGUSR1… nor handling it."</li>
+              <li>The handler code was actually fine — but because the <code class="inline">kill</code> command failed every time, the submitted output never showed a single "SIGUSR1 caught" line.</li>
+              <li>The grader had no evidence the feature worked, so the testing portion couldn't be credited.</li>
+            </ul>
+            <p class="note" style="margin-top: 10px;">A correctness problem and a demonstration problem look identical in the output — both produce "no SIGUSR1 here." Here it was the latter.</p>
+          </div>
+          <div class="panel accent">
+            <h3>What <code class="inline">kill -10 SIGUSR1</code> actually means</h3>
+            <p>The <code class="inline">kill</code> command's grammar is:</p>
+<pre style="margin-top: 10px;">kill  -SIGNAL   TARGET
+      └──────┘  └──────┘
+      which     which PROCESS
+      signal    receives it
+               (a PID or %job)</pre>
+            <p style="margin-top: 14px;">So in the broken command:</p>
+            <ul>
+              <li><code class="inline">-10</code> — correct: signal 10 is SIGUSR1.</li>
+              <li><code class="inline">SIGUSR1</code> — wrong slot: this is being parsed as the <i>target process</i>, and there's no process called "SIGUSR1."</li>
+            </ul>
+            <p style="margin-top: 12px;">
+              The signal got named twice (once as <code class="inline">-10</code>, once as the word <code class="inline">SIGUSR1</code>),
+              and the actual target — the running program's PID — was never supplied. Slide 10 shows the correct form.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== SLIDE 10 : SENDING SIGUSR1 CORRECTLY ===== -->
+      <section class="slide">
+        <div class="slide-head">
+          <div>
+            <p class="kicker">The Fix for Testing</p>
+            <h2>Sending SIGUSR1 <em>correctly</em></h2>
+          </div>
+          <span class="slide-no">10 / 20</span>
+        </div>
+        <div class="content split-wide">
+          <div class="panel">
+            <h3>Step 1 — find the program's PID</h3>
+            <p>In a second terminal, while <code class="inline">./system</code> runs in the first:</p>
+            <div class="terminal" style="margin-top: 10px;">
+<span class="prompt">$</span> <span class="cmd">pgrep system</span><br>
+<span class="out">21407</span><br><br>
+<span class="out"># or, more verbosely:</span><br>
+<span class="prompt">$</span> <span class="cmd">ps aux | grep system</span><br>
+<span class="out">un2676la  21407  ...  ./system 5</span>
+            </div>
+            <h3 style="margin-top: 18px;">Step 2 — send SIGUSR1 to that PID</h3>
+            <div class="terminal" style="margin-top: 10px;">
+<span class="out"># all four of these are equivalent:</span><br>
+<span class="prompt">$</span> <span class="cmd">kill -USR1 21407</span><br>
+<span class="prompt">$</span> <span class="cmd">kill -SIGUSR1 21407</span><br>
+<span class="prompt">$</span> <span class="cmd">kill -10 21407</span><br>
+<span class="prompt">$</span> <span class="cmd">kill -s USR1 21407</span>
+            </div>
+            <p class="note" style="margin-top: 10px;">The target <code class="inline">21407</code> is the PID — that's the piece the original command was missing.</p>
+          </div>
+          <div class="panel accent">
+            <h3>What the program prints in response</h3>
+            <div class="terminal" style="margin-top: 10px;">
+<span class="out"># terminal 1, running ./system 3 :</span><br>
+<span class="out">time = 1780096395: initial list = (1, ...) (3, ...) (2, ...)</span><br>
+<span class="out">time = 1780096395: Waiting for alarm 1, alarm time = ...</span><br>
+<span class="hl">time = 1780096397: SIGUSR1 caught</span><br>
+<span class="hl">time = 1780096397: alarm 4 added, alarm time = 1780096444</span><br>
+<span class="hl">time = 1780096399: SIGUSR1 caught</span><br>
+<span class="hl">time = 1780096399: alarm 5 added, alarm time = 1780096451</span>
+            </div>
+            <p style="margin-top: 14px;">
+              This is the exact output from running the corrected program and sending two SIGUSR1 signals with
+              <code class="inline">kill -USR1 &lt;pid&gt;</code> — captured live. Both signals were caught, and each
+              scheduled a new alarm at <code class="inline">(signal time) + m</code>, satisfying the assignment's
+              requirement to handle multiple sequential SIGUSR1 signals.
+            </p>
+            <h4 style="margin-top: 16px;">A one-liner to send it repeatedly</h4>
+<pre style="margin-top: 6px;"><span class="tok-com"># send SIGUSR1 every 3 seconds, five times</span>
+<span class="tok-kw">for</span> i in {1..5}; <span class="tok-kw">do</span>
+    kill -USR1 $(pgrep system); sleep 3
+<span class="tok-kw">done</span></pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== SLIDE 11 : BUG 3 — m can be 0 ===== -->
+      <section class="slide">
+        <div class="slide-head">
+          <div>
+            <p class="kicker">Bug 3 · Spec Compliance</p>
+            <h2>The random offset <em>can be zero</em></h2>
+          </div>
+          <span class="slide-no">11 / 20</span>
+        </div>
+        <div class="content split-wide">
+          <div class="panel">
+            <h3>The spec's exact wording</h3>
+            <p style="font-style: italic; color: var(--text); margin-top: 8px;">
+              "…plus a randomly generated integer, m, such that 1 ≤ m &lt; MAX_TIME."
+            </p>
+            <div class="bug-bad" style="margin-top: 14px;">
+              <div class="bug-label">Original — produces 0 … 59</div>
+<pre style="background: transparent; border: none; padding: 0; margin: 0;">m = <span class="tok-fn">rand</span>() % MAX_TIME;   <span class="tok-com">// 0 &lt;= m &lt; 60</span></pre>
+            </div>
+            <p style="margin-top: 12px;">
+              <code class="inline">rand() % 60</code> yields any value from <code class="inline">0</code> to
+              <code class="inline">59</code> inclusive. When <code class="inline">m == 0</code>, the alarm time equals
+              the current time — an alarm that's already due the instant it's created. The spec explicitly excludes
+              this by requiring <code class="inline">m ≥ 1</code>.
+            </p>
+            <h4 style="margin-top: 14px;">Why it matters</h4>
+            <ul>
+              <li>An <code class="inline">m == 0</code> alarm fires in the same second it's scheduled — visible as an alarm with the same timestamp as its creation.</li>
+              <li>It muddies the "waiting for alarm" narration: the program might print "waiting" for a time that has already arrived.</li>
+              <li>It's a one-character deviation from a precisely stated requirement — the kind of detail correctness grading targets.</li>
+            </ul>
+          </div>
+          <div class="panel accent">
+            <h3>The fix</h3>
+            <div class="bug-good" style="margin-top: 10px;">
+              <div class="bug-label">Corrected — produces 1 … 59</div>
+<pre style="background: transparent; border: none; padding: 0; margin: 0;"><span class="tok-kw">static</span> <span class="tok-type">int</span> <span class="tok-fn">random_offset</span>() {
+    <span class="tok-kw">return</span> <span class="tok-num">1</span> + <span class="tok-fn">rand</span>() % (MAX_TIME - <span class="tok-num">1</span>);
+}</pre>
+            </div>
+            <p style="margin-top: 14px;">Walking the arithmetic:</p>
+<pre style="margin-top: 6px;">rand() % (MAX_TIME - 1)
+  = rand() % 59
+  → 0 … 58
+
+1 + (0 … 58)
+  → 1 … 59     <span class="tok-com">// exactly 1 ≤ m &lt; 60  ✓</span></pre>
+            <p style="margin-top: 12px;">
+              Wrapping it in a named <code class="inline">random_offset()</code> helper means the rule lives in one
+              place and both call sites — the initial fill and the SIGUSR1 handler's new alarm — use the identical,
+              correct range.
+            </p>
+            <h4 style="margin-top: 14px;">Both call sites now agree</h4>
+<pre style="margin-top: 6px;"><span class="tok-com">// initial alarms</span>
+timers.<span class="tok-fn">push</span>(Timer{++alarm_id, now + <span class="tok-fn">random_offset</span>()});
+<span class="tok-com">// SIGUSR1's new alarm</span>
+Timer t{++alarm_id, now + <span class="tok-fn">random_offset</span>()};</pre>
+          </div>
+        </div>
+      </section>
+
+
+      <!-- ===== SLIDE 12 : BUG 4 — unseeded rand ===== -->
+      <section class="slide">
+        <div class="slide-head">
+          <div>
+            <p class="kicker">Bug 4 · Robustness</p>
+            <h2>Every run is <em>identical</em> — rand() was never seeded</h2>
+          </div>
+          <span class="slide-no">12 / 20</span>
+        </div>
+        <div class="content split-wide">
+          <div class="panel">
+            <h3>The bug</h3>
+            <p>The original calls <code class="inline">rand()</code> but never calls <code class="inline">srand()</code> anywhere.</p>
+            <div class="bug-bad" style="margin-top: 12px;">
+              <div class="bug-label">Original — no srand() in the whole file</div>
+<pre style="background: transparent; border: none; padding: 0; margin: 0;"><span class="tok-com">// ... no srand() call anywhere ...</span>
+m = <span class="tok-fn">rand</span>() % MAX_TIME;   <span class="tok-com">// always the same sequence</span></pre>
+            </div>
+            <p style="margin-top: 12px;">
+              The C library's <code class="inline">rand()</code> is a deterministic pseudo-random generator. Without a
+              call to <code class="inline">srand(seed)</code>, it behaves as if seeded with
+              <code class="inline">srand(1)</code> — so it produces the <b style="color: var(--text);">exact same
+              sequence</b> on every single run.
+            </p>
+            <h4 style="margin-top: 14px;">What this looks like</h4>
+            <div class="terminal" style="margin-top: 8px;">
+<span class="prompt">$</span> <span class="cmd">./system 3</span> <span class="out"># run 1: offsets 7, 12, 3</span><br>
+<span class="prompt">$</span> <span class="cmd">./system 3</span> <span class="out"># run 2: offsets 7, 12, 3</span><br>
+<span class="prompt">$</span> <span class="cmd">./system 3</span> <span class="out"># run 3: offsets 7, 12, 3 …</span>
+            </div>
+            <p style="margin-top: 10px;">For an alarm program meant to generate random times, identical output every run defeats the purpose.</p>
+          </div>
+          <div class="panel accent">
+            <h3>The fix — seed once at startup</h3>
+            <div class="bug-good" style="margin-top: 10px;">
+              <div class="bug-label">Corrected — seed with time XOR pid</div>
+<pre style="background: transparent; border: none; padding: 0; margin: 0;"><span class="tok-fn">srand</span>(<span class="tok-kw">static_cast</span>&lt;<span class="tok-type">unsigned</span>&gt;(<span class="tok-fn">time</span>(<span class="tok-kw">NULL</span>))
+      ^ <span class="tok-kw">static_cast</span>&lt;<span class="tok-type">unsigned</span>&gt;(<span class="tok-fn">getpid</span>()));</pre>
+            </div>
+            <p style="margin-top: 14px;">Two sources of entropy combined:</p>
+            <ul>
+              <li><b><code class="inline">time(NULL)</code></b> — the current second. Different on each run (as long as runs are more than a second apart).</li>
+              <li><b><code class="inline">getpid()</code></b> — the process ID. Differs even between two runs launched in the same second, so back-to-back runs still diverge.</li>
+            </ul>
+            <p style="margin-top: 12px;">
+              XORing them gives a seed that changes run-to-run and process-to-process. The call goes once at the top
+              of <code class="inline">main</code>, before any <code class="inline">rand()</code> — seeding inside the loop
+              would reset the sequence repeatedly.
+            </p>
+            <p class="note" style="margin-top: 10px;">
+              For cryptographic needs you'd reach for <code class="inline">/dev/urandom</code> or
+              <code class="inline">std::random_device</code> — but for scheduling demo alarms, time XOR pid is plenty.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== SLIDE 13 : BUG 5 — signal vs sigaction ===== -->
+      <section class="slide">
+        <div class="slide-head">
+          <div>
+            <p class="kicker">Bug 5 · Best Practice</p>
+            <h2><em>signal()</em> → <em>sigaction()</em></h2>
+          </div>
+          <span class="slide-no">13 / 20</span>
+        </div>
+        <div class="content split-wide">
+          <div class="panel">
+            <h3>The original used signal()</h3>
+            <div class="bug-bad" style="margin-top: 10px;">
+              <div class="bug-label">Original — signal(), re-armed inside the handler</div>
+<pre style="background: transparent; border: none; padding: 0; margin: 0;"><span class="tok-type">void</span> <span class="tok-fn">sigalrm_handler</span>(<span class="tok-type">int</span> signum) {
+    sigalrm_flag = <span class="tok-kw">true</span>;
+    <span class="tok-fn">signal</span>(signum, sigalrm_handler);  <span class="tok-com">// re-register</span>
+}
+<span class="tok-com">// in main:</span>
+<span class="tok-fn">signal</span>(SIGALRM, sigalrm_handler);
+<span class="tok-fn">signal</span>(SIGUSR1, sigusr1_handler);</pre>
+            </div>
+            <p style="margin-top: 12px;">
+              <code class="inline">signal()</code> has a portability problem dating back to early UNIX: on some systems
+              it uses "unreliable" semantics where the handler resets to its default action after a single delivery.
+              That's why the original re-registers the handler inside itself — a workaround for behavior that varies
+              by platform.
+            </p>
+            <h4 style="margin-top: 14px;">The hidden risks</h4>
+            <ul>
+              <li><b>A race window.</b> Between the signal firing and the handler re-registering, a second signal could hit the default action (which for SIGALRM/SIGUSR1 is to terminate the process).</li>
+              <li><b>Platform variance.</b> On Linux with glibc, <code class="inline">signal()</code> happens to use reliable BSD semantics — but relying on that makes the code non-portable.</li>
+            </ul>
+          </div>
+          <div class="panel accent">
+            <h3>The corrected version uses sigaction()</h3>
+            <div class="bug-good" style="margin-top: 10px;">
+              <div class="bug-label">Corrected — sigaction(), installed once</div>
+<pre style="background: transparent; border: none; padding: 0; margin: 0;"><span class="tok-kw">struct</span> sigaction sa_alrm = {};
+sa_alrm.sa_handler = sigalrm_handler;
+<span class="tok-fn">sigemptyset</span>(&amp;sa_alrm.sa_mask);
+sa_alrm.sa_flags = SA_RESTART;
+<span class="tok-fn">sigaction</span>(SIGALRM, &amp;sa_alrm, <span class="tok-kw">NULL</span>);
+
+<span class="tok-kw">struct</span> sigaction sa_usr1 = {};
+sa_usr1.sa_handler = sigusr1_handler;
+<span class="tok-fn">sigemptyset</span>(&amp;sa_usr1.sa_mask);
+sa_usr1.sa_flags = SA_RESTART;
+<span class="tok-fn">sigaction</span>(SIGUSR1, &amp;sa_usr1, <span class="tok-kw">NULL</span>);</pre>
+            </div>
+            <p style="margin-top: 12px;">What each field buys:</p>
+            <ul>
+              <li><b><code class="inline">sa_handler</code></b> — the function to run, same as before.</li>
+              <li><b><code class="inline">sigemptyset(&amp;sa_mask)</code></b> — don't block any extra signals during the handler.</li>
+              <li><b><code class="inline">SA_RESTART</code></b> — automatically restart interruptible system calls instead of failing them with <code class="inline">EINTR</code>.</li>
+              <li><b>Installed once</b> — the handler stays registered across deliveries, so no re-arming inside the handler.</li>
+            </ul>
+            <p class="note" style="margin-top: 10px;">The assignment's hints name <code class="inline">sigaction</code> directly — this is the API it expects.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== SLIDE 14 : BUG 6 — simultaneous alarms ===== -->
+      <section class="slide">
+        <div class="slide-head">
+          <div>
+            <p class="kicker">Bug 6 · Edge Case</p>
+            <h2>Two alarms at the <em>same second</em></h2>
+          </div>
+          <span class="slide-no">14 / 20</span>
+        </div>
+        <div class="content split-wide">
+          <div class="panel">
+            <h3>The hint the assignment gave</h3>
+            <p style="font-style: italic; color: var(--text); margin-top: 8px;">
+              "It may be necessary to deal with multiple alarms scheduled to occur at the same time."
+            </p>
+            <div class="bug-bad" style="margin-top: 14px;">
+              <div class="bug-label">Original — pops one alarm per loop turn</div>
+<pre style="background: transparent; border: none; padding: 0; margin: 0;"><span class="tok-kw">if</span>(sigalrm_flag) {
+    timeValues.pop();          <span class="tok-com">// exactly ONE</span>
+    std::cout &lt;&lt; <span class="tok-str">"Alarm occurred"</span> ...;
+    <span class="tok-kw">if</span>(timeValues.empty()) <span class="tok-kw">break</span>;
+    <span class="tok-com">// print next "Waiting"</span>
+    sigalrm_flag = <span class="tok-kw">false</span>;
+}</pre>
+            </div>
+            <p style="margin-top: 12px;">
+              Because the polling loop sleeps a second between iterations and pops just one alarm per SIGALRM, two
+              alarms set for the same second get reported <b style="color: var(--text);">one second apart</b> — the
+              second one prints a timestamp that's a second late, even though its real alarm time had already passed.
+            </p>
+            <h4 style="margin-top: 14px;">When this happens</h4>
+            <p>
+              Easily: with <code class="inline">n = 5</code> alarms drawn from a 59-value range, the birthday-paradox
+              math makes a collision likely. Two of <code class="inline">t1…t5</code> landing on the same second is
+              common, and SIGUSR1 can add more.
+            </p>
+          </div>
+          <div class="panel accent">
+            <h3>The fix — drain all due alarms at once</h3>
+            <div class="bug-good" style="margin-top: 10px;">
+              <div class="bug-label">Corrected — pop every alarm whose time has passed</div>
+<pre style="background: transparent; border: none; padding: 0; margin: 0;"><span class="tok-kw">if</span> (sigalrm_flag) {
+    sigalrm_flag = <span class="tok-num">0</span>;
+    <span class="tok-kw">while</span> (!timers.empty() &amp;&amp;
+           timers.top().alarm_time &lt;= now) {
+        timers.pop();
+        std::cout &lt;&lt; <span class="tok-str">"time = "</span> &lt;&lt; now
+                  &lt;&lt; <span class="tok-str">": Alarm occurred"</span> &lt;&lt; std::endl;
+    }
+    <span class="tok-kw">if</span> (timers.empty()) <span class="tok-kw">break</span>;
+    std::cout &lt;&lt; <span class="tok-str">"time = "</span> &lt;&lt; now
+              &lt;&lt; <span class="tok-str">": Waiting for alarm "</span>
+              &lt;&lt; timers.top().id &lt;&lt; ...;
+}</pre>
+            </div>
+            <p style="margin-top: 12px;">
+              The <code class="inline">while</code> loop keeps popping as long as the top alarm's time is at or before
+              <code class="inline">now</code>. Two alarms at the same second both fire in the same iteration, with the
+              same correct timestamp, before the single "Waiting for alarm" line for whatever comes next.
+            </p>
+            <h4 style="margin-top: 14px;">Verified live</h4>
+<pre style="margin-top: 6px; font-size: 11px;">time = T: Waiting for alarm 1, alarm time = X
+time = X: Alarm occurred     <span class="tok-com">← alarm 1</span>
+time = X: Alarm occurred     <span class="tok-com">← alarm 2, same second</span>
+time = X: Waiting for alarm 3, alarm time = Y</pre>
+            <p class="note" style="margin-top: 8px;">Captured from the corrected build with a reduced MAX_TIME to force a collision.</p>
+          </div>
+        </div>
+      </section>
+
+
+      <!-- ===== SLIDE 15 : CORRECTED CODE PART 1 ===== -->
+      <section class="slide">
+        <div class="slide-head">
+          <div>
+            <p class="kicker">Corrected Code · 1 of 3</p>
+            <h2>system.cpp — <em>setup &amp; initial alarms</em></h2>
+          </div>
+          <span class="slide-no">15 / 20</span>
+        </div>
+        <div class="content">
+          <p style="max-width: 880px;">Flags, the Timer type, the min-heap comparator, the handlers, and the startup sequence — seed the RNG, install handlers with sigaction, generate the alarms, print the initial list.</p>
+          <div class="panel" style="margin-top: 8px;">
+<pre><span class="tok-kw">volatile</span> <span class="tok-type">sig_atomic_t</span> sigalrm_flag = <span class="tok-num">0</span>;
+<span class="tok-kw">volatile</span> <span class="tok-type">sig_atomic_t</span> sigusr1_flag = <span class="tok-num">0</span>;
+
+<span class="tok-kw">struct</span> Timer { <span class="tok-type">int</span> id; <span class="tok-type">time_t</span> alarm_time; };
+
+<span class="tok-com">// MIN-heap on alarm_time (strict '>' keeps ties well-ordered)</span>
+<span class="tok-kw">struct</span> TimerCompare {
+    <span class="tok-kw">bool</span> <span class="tok-kw">operator</span>()(<span class="tok-kw">const</span> Timer&amp; a, <span class="tok-kw">const</span> Timer&amp; b) <span class="tok-kw">const</span> {
+        <span class="tok-kw">return</span> a.alarm_time &gt; b.alarm_time;
+    }
+};
+
+<span class="tok-type">void</span> <span class="tok-fn">sigalrm_handler</span>(<span class="tok-type">int</span>) { sigalrm_flag = <span class="tok-num">1</span>; }   <span class="tok-com">// async-signal-safe</span>
+<span class="tok-type">void</span> <span class="tok-fn">sigusr1_handler</span>(<span class="tok-type">int</span>) { sigusr1_flag = <span class="tok-num">1</span>; }
+
+<span class="tok-kw">static</span> <span class="tok-type">int</span> <span class="tok-fn">random_offset</span>() { <span class="tok-kw">return</span> <span class="tok-num">1</span> + <span class="tok-fn">rand</span>() % (MAX_TIME - <span class="tok-num">1</span>); }  <span class="tok-com">// 1 ≤ m &lt; 60</span>
+
+<span class="tok-type">int</span> <span class="tok-fn">main</span>(<span class="tok-type">int</span> argc, <span class="tok-type">char</span>* argv[]) {
+    <span class="tok-kw">if</span> (argc &lt; <span class="tok-num">2</span>) { std::cerr &lt;&lt; <span class="tok-str">"Usage: "</span> &lt;&lt; argv[<span class="tok-num">0</span>] &lt;&lt; <span class="tok-str">" &lt;n&gt;"</span> &lt;&lt; std::endl; <span class="tok-fn">exit</span>(EXIT_FAILURE); }
+    <span class="tok-type">int</span> n = <span class="tok-fn">atoi</span>(argv[<span class="tok-num">1</span>]);
+    <span class="tok-kw">if</span> (n &lt;= <span class="tok-num">0</span>) { std::cerr &lt;&lt; <span class="tok-str">"Error: n must be positive."</span> &lt;&lt; std::endl; <span class="tok-fn">exit</span>(EXIT_FAILURE); }
+
+    <span class="tok-fn">srand</span>(<span class="tok-kw">static_cast</span>&lt;<span class="tok-type">unsigned</span>&gt;(<span class="tok-fn">time</span>(<span class="tok-kw">NULL</span>)) ^ <span class="tok-kw">static_cast</span>&lt;<span class="tok-type">unsigned</span>&gt;(<span class="tok-fn">getpid</span>()));
+
+    <span class="tok-kw">struct</span> sigaction sa_alrm = {};
+    sa_alrm.sa_handler = sigalrm_handler;
+    <span class="tok-fn">sigemptyset</span>(&amp;sa_alrm.sa_mask); sa_alrm.sa_flags = SA_RESTART;
+    <span class="tok-fn">sigaction</span>(SIGALRM, &amp;sa_alrm, <span class="tok-kw">NULL</span>);
+
+    <span class="tok-kw">struct</span> sigaction sa_usr1 = {};
+    sa_usr1.sa_handler = sigusr1_handler;
+    <span class="tok-fn">sigemptyset</span>(&amp;sa_usr1.sa_mask); sa_usr1.sa_flags = SA_RESTART;
+    <span class="tok-fn">sigaction</span>(SIGUSR1, &amp;sa_usr1, <span class="tok-kw">NULL</span>);
+
+    std::priority_queue&lt;Timer, std::vector&lt;Timer&gt;, TimerCompare&gt; timers;
+    <span class="tok-type">int</span> alarm_id = <span class="tok-num">0</span>;
+    <span class="tok-type">time_t</span> now = <span class="tok-fn">time</span>(<span class="tok-kw">NULL</span>);
+
+    <span class="tok-kw">for</span> (<span class="tok-type">int</span> i = <span class="tok-num">0</span>; i &lt; n; ++i)
+        timers.<span class="tok-fn">push</span>(Timer{++alarm_id, now + <span class="tok-fn">random_offset</span>()});
+
+    std::cout &lt;&lt; <span class="tok-str">"time = "</span> &lt;&lt; now &lt;&lt; <span class="tok-str">": initial list = "</span>;
+    { <span class="tok-kw">auto</span> copy = timers;
+      <span class="tok-kw">while</span> (!copy.empty()) {
+          std::cout &lt;&lt; <span class="tok-str">"("</span> &lt;&lt; copy.top().id &lt;&lt; <span class="tok-str">", "</span> &lt;&lt; copy.top().alarm_time &lt;&lt; <span class="tok-str">") "</span>;
+          copy.pop();
+      } std::cout &lt;&lt; std::endl; }
+    std::cout &lt;&lt; <span class="tok-str">"time = "</span> &lt;&lt; now &lt;&lt; <span class="tok-str">": Waiting for alarm "</span>
+              &lt;&lt; timers.top().id &lt;&lt; <span class="tok-str">", alarm time = "</span> &lt;&lt; timers.top().alarm_time &lt;&lt; std::endl;</pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== SLIDE 16 : CORRECTED CODE PART 2 ===== -->
+      <section class="slide">
+        <div class="slide-head">
+          <div>
+            <p class="kicker">Corrected Code · 2 of 3</p>
+            <h2>system.cpp — <em>the event loop</em></h2>
+          </div>
+          <span class="slide-no">16 / 20</span>
+        </div>
+        <div class="content">
+          <p style="max-width: 880px;">Schedule the next alarm with <code class="inline">alarm()</code>, block in <code class="inline">pause()</code>, then service whichever signal arrived. SIGUSR1 adds an alarm; SIGALRM drains all due alarms in one pass.</p>
+          <div class="panel" style="margin-top: 8px;">
+<pre>    <span class="tok-com">// Event loop: schedule the next alarm, sleep until a signal, service it.</span>
+    <span class="tok-kw">while</span> (!timers.empty()) {
+        now = <span class="tok-fn">time</span>(<span class="tok-kw">NULL</span>);
+        <span class="tok-type">time_t</span> next = timers.top().alarm_time;
+
+        <span class="tok-kw">if</span> (next &gt; now) <span class="tok-fn">alarm</span>(<span class="tok-kw">static_cast</span>&lt;<span class="tok-type">unsigned</span>&gt;(next - now));  <span class="tok-com">// kernel sends SIGALRM later</span>
+        <span class="tok-kw">else</span>            <span class="tok-fn">raise</span>(SIGALRM);                            <span class="tok-com">// already due → fire now</span>
+
+        <span class="tok-fn">pause</span>();                 <span class="tok-com">// block until SIGALRM or SIGUSR1</span>
+        now = <span class="tok-fn">time</span>(<span class="tok-kw">NULL</span>);
+
+        <span class="tok-com">// --- SIGUSR1: schedule a brand-new alarm ---</span>
+        <span class="tok-kw">if</span> (sigusr1_flag) {
+            sigusr1_flag = <span class="tok-num">0</span>;
+            Timer t{++alarm_id, now + <span class="tok-fn">random_offset</span>()};
+            timers.<span class="tok-fn">push</span>(t);
+            std::cout &lt;&lt; <span class="tok-str">"time = "</span> &lt;&lt; now &lt;&lt; <span class="tok-str">": SIGUSR1 caught"</span> &lt;&lt; std::endl;
+            std::cout &lt;&lt; <span class="tok-str">"time = "</span> &lt;&lt; now &lt;&lt; <span class="tok-str">": alarm "</span> &lt;&lt; t.id
+                      &lt;&lt; <span class="tok-str">" added, alarm time = "</span> &lt;&lt; t.alarm_time &lt;&lt; std::endl;
+        }
+
+        <span class="tok-com">// --- SIGALRM: one or more alarms came due ---</span>
+        <span class="tok-kw">if</span> (sigalrm_flag) {
+            sigalrm_flag = <span class="tok-num">0</span>;
+            <span class="tok-com">// Pop EVERY alarm whose time has passed (handles same-second ties)</span>
+            <span class="tok-kw">while</span> (!timers.empty() &amp;&amp; timers.top().alarm_time &lt;= now) {
+                timers.pop();
+                std::cout &lt;&lt; <span class="tok-str">"time = "</span> &lt;&lt; now &lt;&lt; <span class="tok-str">": Alarm occurred"</span> &lt;&lt; std::endl;
+            }
+            <span class="tok-kw">if</span> (timers.empty()) <span class="tok-kw">break</span>;
+            std::cout &lt;&lt; <span class="tok-str">"time = "</span> &lt;&lt; now &lt;&lt; <span class="tok-str">": Waiting for alarm "</span>
+                      &lt;&lt; timers.top().id &lt;&lt; <span class="tok-str">", alarm time = "</span>
+                      &lt;&lt; timers.top().alarm_time &lt;&lt; std::endl;
+        }
+    }
+    <span class="tok-kw">return</span> <span class="tok-num">0</span>;
+}</pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== SLIDE 17 : CORRECTED MAKEFILE + HEADER ===== -->
+      <section class="slide">
+        <div class="slide-head">
+          <div>
+            <p class="kicker">Corrected Code · 3 of 3</p>
+            <h2>Header &amp; Makefile — <em>builds clean</em></h2>
+          </div>
+          <span class="slide-no">17 / 20</span>
+        </div>
+        <div class="content split-narrow">
+          <div class="panel">
+            <h3>system.h</h3>
+<pre style="margin-top: 10px;"><span class="tok-preproc">#ifndef</span> SYSTEM_H_
+<span class="tok-preproc">#define</span> SYSTEM_H_
+
+<span class="tok-preproc">#include</span> &lt;csignal&gt;    <span class="tok-com">// sigaction, sig_atomic_t</span>
+<span class="tok-preproc">#include</span> &lt;ctime&gt;      <span class="tok-com">// time, time_t</span>
+<span class="tok-preproc">#include</span> &lt;cstdlib&gt;    <span class="tok-com">// rand, srand, atoi, exit</span>
+<span class="tok-preproc">#include</span> &lt;iostream&gt;
+<span class="tok-preproc">#include</span> &lt;queue&gt;      <span class="tok-com">// priority_queue</span>
+<span class="tok-preproc">#include</span> &lt;vector&gt;
+<span class="tok-preproc">#include</span> &lt;unistd.h&gt;   <span class="tok-com">// alarm, pause, getpid</span>
+
+<span class="tok-preproc">#define</span> MAX_TIME <span class="tok-num">60</span>   <span class="tok-com">// 1 ≤ m &lt; MAX_TIME</span>
+
+<span class="tok-preproc">#endif</span></pre>
+            <p style="margin-top: 12px;">
+              Added the <code class="inline">#ifndef</code> guard the original lacked, plus
+              <code class="inline">&lt;cstdlib&gt;</code> and <code class="inline">&lt;vector&gt;</code> — the original
+              leaned on them being pulled in transitively, which isn't guaranteed.
+            </p>
+          </div>
+          <div class="panel accent">
+            <h3>Makefile</h3>
+<pre style="margin-top: 10px;">CXX = g++
+CXXFLAGS = -Wall -Wextra -Wpedantic -std=gnu++0x
+
+system: system.cpp system.h
+&#9;$(CXX) $(CXXFLAGS) system.cpp -o system
+
+clean:
+&#9;rm -f system</pre>
+            <h4 style="margin-top: 14px;">Clean build, no warnings</h4>
+            <div class="terminal" style="margin-top: 8px;">
+<span class="prompt">$</span> <span class="cmd">make</span><br>
+<span class="out">g++ -Wall -Wextra -Wpedantic -std=gnu++0x system.cpp -o system</span><br>
+<span class="prompt">$</span> <span class="cmd">./system 5</span><br>
+<span class="out">time = ...: initial list = (1, ...) (2, ...) ...</span><br>
+<span class="prompt">$</span> <span class="cmd">make clean</span><br>
+<span class="out">rm -f system</span>
+            </div>
+            <p class="note" style="margin-top: 10px;">
+              Same flags the original intended (<code class="inline">-Wall -Wextra -Wpedantic -std=gnu++0x</code>) —
+              they just couldn't run before because the recipe lines weren't tab-indented. The corrected source
+              compiles silently under all of them.
+            </p>
+          </div>
+        </div>
+      </section>
+
+
+      <!-- ===== SLIDE 18 : LIVE ALARM SIMULATOR ===== -->
+      <section class="slide">
+        <div class="slide-head">
+          <div>
+            <p class="kicker">Interactive Demo</p>
+            <h2>Live <em>alarm simulator</em></h2>
+          </div>
+          <span class="slide-no">18 / 20</span>
+        </div>
+        <div class="content">
+          <p style="max-width: 880px;">
+            A virtual clock runs the corrected algorithm in the browser. Start <code class="inline">n</code> alarms,
+            watch them fire in time order, and click <b>Send SIGUSR1</b> to inject a new alarm at the current virtual
+            time — exactly what <code class="inline">kill -USR1 &lt;pid&gt;</code> does to the real program. The log
+            matches the program's output format.
+          </p>
+          <div class="sim-grid">
+            <div class="sim-col">
+              <div class="clock-panel">
+                <div class="clock-label">virtual clock</div>
+                <div class="clock-value" id="simClock">—</div>
+                <div class="clock-state" id="simState">idle — press Start</div>
+              </div>
+              <div class="sim-controls">
+                <button class="sim-btn" data-n="3" id="start3">Start 3 alarms</button>
+                <button class="sim-btn" data-n="5" id="start5">Start 5 alarms</button>
+              </div>
+              <div class="sim-controls">
+                <button class="sim-btn usr1" id="sendUsr1" disabled>⚡ Send SIGUSR1</button>
+                <button class="sim-btn ghost" id="pauseBtn" disabled>Pause</button>
+                <button class="sim-btn ghost" id="resetSim">Reset</button>
+              </div>
+              <div class="queue-panel">
+                <div class="queue-title">priority queue · min-heap by alarm time</div>
+                <div class="queue-list" id="queueList">
+                  <div style="color: var(--soft); font-size: 12px; font-family: 'JetBrains Mono', monospace;">empty</div>
+                </div>
+              </div>
+            </div>
+            <div class="sim-col">
+              <div class="log-panel">
+                <div class="log-header">program output</div>
+                <div class="log-body" id="simLog">
+                  <div style="color: var(--soft);">Press "Start" to generate alarms and begin the clock.</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== SLIDE 19 : VERIFIED OUTPUT ===== -->
+      <section class="slide">
+        <div class="slide-head">
+          <div>
+            <p class="kicker">Verified · Real Program</p>
+            <h2>Captured output — <em>SIGALRM, ties &amp; SIGUSR1</em></h2>
+          </div>
+          <span class="slide-no">19 / 20</span>
+        </div>
+        <div class="content split-wide">
+          <div class="panel">
+            <h3>SIGUSR1 handling — sent with the correct syntax</h3>
+            <div class="terminal" style="margin-top: 10px;">
+<span class="prompt">$</span> <span class="cmd">./system 3 &amp;</span>   <span class="out"># run in background</span><br>
+<span class="prompt">$</span> <span class="cmd">kill -USR1 $(pgrep system)</span><br>
+<span class="prompt">$</span> <span class="cmd">kill -10 $(pgrep system)</span><br><br>
+<span class="out">time = 1780096395: initial list = (1, 1780096416) (3, 1780096421) (2, 1780096446)</span><br>
+<span class="out">time = 1780096395: Waiting for alarm 1, alarm time = 1780096416</span><br>
+<span class="hl">time = 1780096397: SIGUSR1 caught</span><br>
+<span class="hl">time = 1780096397: alarm 4 added, alarm time = 1780096444</span><br>
+<span class="hl">time = 1780096399: SIGUSR1 caught</span><br>
+<span class="hl">time = 1780096399: alarm 5 added, alarm time = 1780096451</span>
+            </div>
+            <p style="margin-top: 12px;">
+              Two sequential SIGUSR1 signals, both caught and handled — each scheduling a new alarm at the time the
+              signal was received plus a random offset. This is the demonstration the original submission was missing.
+            </p>
+          </div>
+          <div class="panel accent">
+            <h3>Simultaneous alarms — both fire the same second</h3>
+            <div class="terminal" style="margin-top: 10px;">
+<span class="prompt">$</span> <span class="cmd"># built with MAX_TIME=5 to force a collision</span><br>
+<span class="prompt">$</span> <span class="cmd">./system 3</span><br><br>
+<span class="out">time = 1780096415: initial list = (1, 1780096416) (2, 1780096416) (3, 1780096418)</span><br>
+<span class="out">time = 1780096415: Waiting for alarm 1, alarm time = 1780096416</span><br>
+<span class="hl">time = 1780096416: Alarm occurred</span>   <span class="out"># alarm 1</span><br>
+<span class="hl">time = 1780096416: Alarm occurred</span>   <span class="out"># alarm 2, same second</span><br>
+<span class="out">time = 1780096416: Waiting for alarm 3, alarm time = 1780096418</span><br>
+<span class="hl">time = 1780096418: Alarm occurred</span>   <span class="out"># alarm 3</span><br>
+<span class="out">[ program completed ]</span>
+            </div>
+            <p style="margin-top: 12px;">
+              Alarms 1 and 2 share the timestamp <code class="inline">1780096416</code>. Both fire in the same
+              iteration with the same correct time, then the program waits for alarm 3. The original would have
+              reported the second alarm a second late.
+            </p>
+            <p class="note" style="margin-top: 10px;">
+              Both transcripts are real output from the corrected build, not mock-ups — the times are large because
+              they're Unix timestamps from the test run.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== SLIDE 20 : SUMMARY ===== -->
+      <section class="slide">
+        <div class="slide-head">
+          <div>
+            <p class="kicker">Closing</p>
+            <h2>Every point of feedback, <em>addressed</em></h2>
+          </div>
+          <span class="slide-no">20 / 20</span>
+        </div>
+        <div class="content">
+          <div class="grid two">
+            <div class="panel accent">
+              <h4>Correctness — Makefile (−1)</h4>
+              <p>Recipe lines now begin with a real TAB (visible as <code class="inline">^I</code> in <code class="inline">cat -A</code>). <code class="inline">make</code> and <code class="inline">make clean</code> both work; the source compiles with no warnings under <code class="inline">-Wall -Wextra -Wpedantic</code>.</p>
+            </div>
+            <div class="panel accent">
+              <h4>Testing — SIGUSR1 (−4)</h4>
+              <p>The original test typed <code class="inline">kill -10 SIGUSR1</code>, which fails because the target must be a PID. The correct form — <code class="inline">kill -USR1 &lt;pid&gt;</code> after <code class="inline">pgrep system</code> — is documented and shown producing real "SIGUSR1 caught" output.</p>
+            </div>
+            <div class="panel accent">
+              <h4>Robustness — four extra fixes</h4>
+              <p>Seeded the RNG (was identical every run); corrected the offset range to <code class="inline">1 ≤ m &lt; 60</code>; switched <code class="inline">signal()</code> → <code class="inline">sigaction()</code>; and made SIGALRM drain all same-second alarms in one pass.</p>
+            </div>
+            <div class="panel accent">
+              <h4>Structure — kept intact</h4>
+              <p>The instructor noted the basic structure was correct, so the corrected version keeps the same flag-based signal pattern and priority-queue design — the changes are surgical, not a rewrite.</p>
+            </div>
+          </div>
+          <div class="grid two" style="margin-top: 18px;">
+            <div class="panel">
+              <h3>Files delivered</h3>
+              <ul>
+                <li><b>system.h</b> — includes + <code class="inline">MAX_TIME</code> + <code class="inline">#ifndef</code> guard.</li>
+                <li><b>system.cpp</b> — sigaction handlers, min-heap of timers, alarm()+pause() event loop, SIGUSR1 injection.</li>
+                <li><b>Makefile</b> — tab-indented recipes, <code class="inline">-Wall -Wextra -Wpedantic -std=gnu++0x</code>.</li>
+              </ul>
+            </div>
+            <div class="panel accent">
+              <h3>Build, run &amp; signal</h3>
+              <div class="terminal" style="margin-top: 10px;">
+<span class="prompt">$</span> <span class="cmd">make</span><br>
+<span class="out">g++ -Wall -Wextra -Wpedantic -std=gnu++0x system.cpp -o system</span><br>
+<span class="prompt">$</span> <span class="cmd">./system 5</span>   <span class="out"># 5 initial alarms</span><br><br>
+<span class="out"># in a second terminal:</span><br>
+<span class="prompt">$</span> <span class="cmd">kill -USR1 $(pgrep system)</span><br>
+<span class="out"># → "SIGUSR1 caught" + new alarm</span>
+              </div>
+            </div>
+          </div>
+          <p class="note" style="margin-top: 20px;">
+            CSCI 312 — Spring 2021 · Naomie Bambara (un2676la).
+          </p>
+        </div>
+      </section>
+
+    </main>
+
+    <nav class="controls" aria-label="Presentation controls">
+      <button class="nav-btn" id="prev" aria-label="Previous slide">&lt;</button>
+      <div>
+        <div class="progress"><span id="progressBar"></span></div>
+        <div class="dots" id="dots"></div>
+      </div>
+      <div style="display:flex; align-items:center; gap:12px;">
+        <span class="counter" id="counter">1 / 20</span>
+        <button class="nav-btn" id="next" aria-label="Next slide">&gt;</button>
+      </div>
+    </nav>
+  </div>
+
+
+  <script>
+    // ============================================================
+    // Slide navigation
+    // ============================================================
+    const slides = [...document.querySelectorAll(".slide")];
+    const dotsContainer = document.getElementById("dots");
+    const progressBar = document.getElementById("progressBar");
+    const counter = document.getElementById("counter");
+    let current = 0;
+
+    slides.forEach((_, i) => {
+      const dot = document.createElement("button");
+      dot.className = "dot-nav" + (i === 0 ? " active" : "");
+      dot.setAttribute("aria-label", `Go to slide ${i + 1}`);
+      dot.addEventListener("click", () => go(i));
+      dotsContainer.appendChild(dot);
+    });
+
+    function go(index) {
+      current = Math.max(0, Math.min(slides.length - 1, index));
+      slides.forEach((s, i) => s.classList.toggle("active", i === current));
+      [...dotsContainer.children].forEach((d, i) => d.classList.toggle("active", i === current));
+      progressBar.style.width = `${((current + 1) / slides.length) * 100}%`;
+      counter.textContent = `${current + 1} / ${slides.length}`;
+    }
+    document.getElementById("prev").addEventListener("click", () => go(current - 1));
+    document.getElementById("next").addEventListener("click", () => go(current + 1));
+    document.addEventListener("keydown", (e) => {
+      if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.tagName === "SELECT")) return;
+      if (["ArrowRight", "PageDown", " "].includes(e.key)) go(current + 1);
+      if (["ArrowLeft",  "PageUp"].includes(e.key))         go(current - 1);
+      if (e.key === "Home") go(0);
+      if (e.key === "End")  go(slides.length - 1);
+    });
+    go(0);
+
+    // ============================================================
+    // Live alarm simulator (slide 18)
+    // ============================================================
+    // Mirrors the corrected C++ program: a min-heap of timers, a virtual
+    // clock, SIGALRM firing when an alarm's time arrives (draining all
+    // same-second alarms), and a SIGUSR1 button that injects a new alarm
+    // at the current virtual time + random offset (1..MAX_TIME-1).
+
+    const SIM_MAX_TIME = 20;        // smaller than 60 so the demo plays out quickly
+    const TICK_MS      = 500;       // one virtual second per 500ms
+    const BASE_TIME    = 1616214503; // realistic-looking Unix base, matches the style of real output
+
+    let sim = {
+      timers: [],      // {id, time}
+      alarmId: 0,
+      vclock: 0,
+      running: false,
+      timer: null,
+      started: false,
+    };
+
+    const elClock   = document.getElementById('simClock');
+    const elState   = document.getElementById('simState');
+    const elQueue   = document.getElementById('queueList');
+    const elLog     = document.getElementById('simLog');
+    const btnStart3 = document.getElementById('start3');
+    const btnStart5 = document.getElementById('start5');
+    const btnUsr1   = document.getElementById('sendUsr1');
+    const btnPause  = document.getElementById('pauseBtn');
+    const btnReset  = document.getElementById('resetSim');
+
+    function randOffset() { return 1 + Math.floor(Math.random() * (SIM_MAX_TIME - 1)); }
+
+    function log(html, cls) {
+      const div = document.createElement('div');
+      if (cls) div.className = cls;
+      div.innerHTML = html;
+      elLog.appendChild(div);
+      elLog.scrollTop = elLog.scrollHeight;
+    }
+
+    function sortedTimers() {
+      // min-heap view: ascending by time, ties broken by id
+      return [...sim.timers].sort((a, b) => a.time - b.time || a.id - b.id);
+    }
+
+    function renderQueue(firingIds = []) {
+      const sorted = sortedTimers();
+      if (sorted.length === 0) {
+        elQueue.innerHTML = '<div style="color: var(--soft); font-size: 12px; font-family: \'JetBrains Mono\', monospace;">empty — all alarms fired</div>';
+        return;
+      }
+      elQueue.innerHTML = '';
+      sorted.forEach((t, idx) => {
+        const chip = document.createElement('div');
+        chip.className = 'timer-chip' + (idx === 0 ? ' next' : '') + (firingIds.includes(t.id) ? ' firing' : '');
+        const delta = t.time - sim.vclock;
+        chip.innerHTML = `<span class="tid">alarm ${t.id}</span>` +
+                         `<span class="ttime">t = ${BASE_TIME + t.time}</span>` +
+                         `<span class="tcount">${delta > 0 ? 'in ' + delta + 's' : 'due'}</span>`;
+        elQueue.appendChild(chip);
+      });
+    }
+
+    function updateClock() {
+      elClock.textContent = BASE_TIME + sim.vclock;
+    }
+
+    function startSim(n) {
+      resetSim(false);
+      sim.started = true;
+      sim.vclock = 0;
+      // generate n alarms
+      for (let i = 0; i < n; ++i) {
+        sim.timers.push({ id: ++sim.alarmId, time: sim.vclock + randOffset() });
+      }
+      updateClock();
+      const initList = sortedTimers().map(t => `(${t.id}, ${BASE_TIME + t.time})`).join(' ');
+      log(`time = ${BASE_TIME + sim.vclock}: initial list = ${initList}`, 'init');
+      const top = sortedTimers()[0];
+      log(`time = ${BASE_TIME + sim.vclock}: Waiting for alarm ${top.id}, alarm time = ${BASE_TIME + top.time}`, 'wait');
+      renderQueue();
+      sim.running = true;
+      elState.textContent = 'running…';
+      btnUsr1.disabled = false;
+      btnPause.disabled = false;
+      btnPause.textContent = 'Pause';
+      btnStart3.disabled = true;
+      btnStart5.disabled = true;
+      scheduleTick();
+    }
+
+    function scheduleTick() {
+      clearTimeout(sim.timer);
+      if (!sim.running) return;
+      sim.timer = setTimeout(tick, TICK_MS);
+    }
+
+    function tick() {
+      if (!sim.running) return;
+      sim.vclock += 1;
+      updateClock();
+
+      // SIGALRM: drain all alarms whose time has passed
+      const sorted = sortedTimers();
+      if (sorted.length && sorted[0].time <= sim.vclock) {
+        const firing = sorted.filter(t => t.time <= sim.vclock);
+        renderQueue(firing.map(t => t.id));
+        // pop all due
+        firing.forEach(() => {});
+        sim.timers = sim.timers.filter(t => t.time > sim.vclock);
+        firing.forEach(() => {
+          log(`time = ${BASE_TIME + sim.vclock}: Alarm occurred`, 'alarm');
+        });
+        if (sim.timers.length === 0) {
+          log(`time = ${BASE_TIME + sim.vclock}: all alarms fired — program complete`, 'init');
+          finishSim();
+          return;
+        }
+        const next = sortedTimers()[0];
+        log(`time = ${BASE_TIME + sim.vclock}: Waiting for alarm ${next.id}, alarm time = ${BASE_TIME + next.time}`, 'wait');
+      }
+      renderQueue();
+      scheduleTick();
+    }
+
+    function sendUsr1() {
+      if (!sim.running) return;
+      const t = { id: ++sim.alarmId, time: sim.vclock + randOffset() };
+      sim.timers.push(t);
+      log(`time = ${BASE_TIME + sim.vclock}: SIGUSR1 caught`, 'usr1');
+      log(`time = ${BASE_TIME + sim.vclock}: alarm ${t.id} added, alarm time = ${BASE_TIME + t.time}`, 'usr1');
+      renderQueue();
+    }
+
+    function finishSim() {
+      sim.running = false;
+      clearTimeout(sim.timer);
+      elState.textContent = 'complete';
+      btnUsr1.disabled = true;
+      btnPause.disabled = true;
+      btnStart3.disabled = false;
+      btnStart5.disabled = false;
+    }
+
+    function togglePause() {
+      if (!sim.started) return;
+      sim.running = !sim.running;
+      if (sim.running) {
+        elState.textContent = 'running…';
+        btnPause.textContent = 'Pause';
+        btnUsr1.disabled = false;
+        scheduleTick();
+      } else {
+        elState.textContent = 'paused';
+        btnPause.textContent = 'Resume';
+        btnUsr1.disabled = true;
+        clearTimeout(sim.timer);
+      }
+    }
+
+    function resetSim(full = true) {
+      clearTimeout(sim.timer);
+      sim = { timers: [], alarmId: 0, vclock: 0, running: false, timer: null, started: false };
+      if (full) {
+        elLog.innerHTML = '<div style="color: var(--soft);">Press "Start" to generate alarms and begin the clock.</div>';
+        elClock.textContent = '—';
+        elState.textContent = 'idle — press Start';
+        renderQueue();
+        btnUsr1.disabled = true;
+        btnPause.disabled = true;
+        btnStart3.disabled = false;
+        btnStart5.disabled = false;
+      }
+    }
+
+    btnStart3.addEventListener('click', () => startSim(3));
+    btnStart5.addEventListener('click', () => startSim(5));
+    btnUsr1.addEventListener('click', sendUsr1);
+    btnPause.addEventListener('click', togglePause);
+    btnReset.addEventListener('click', () => resetSim(true));
+  </script>
+</body>
+</html>
